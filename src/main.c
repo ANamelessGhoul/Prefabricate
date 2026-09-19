@@ -9,36 +9,36 @@
 
 // #define ONLY_TESTS
 
-typedef struct MarkdownItem
+typedef struct PageElement
 {
     int type;
     int level;
     String content;
-} MarkdownItem;
+} PageElement;
 
-typedef struct MarkdownItemArray
+typedef struct PageElementArray
 {
-    RA_MEMBERS(MarkdownItem)
-} MarkdownItemArray;
+    RA_MEMBERS(PageElement)
+} PageElementArray;
 
-enum MarkdownAction
+enum PageElementType
 {
-    MD_TEXT,
-    MD_META,
-    MD_PARAGRAPH_BEGIN,
-    MD_PARAGRAPH_END,
-    MD_HEADING,
-    MD_HEADING_END,
-    MD_BOLD,
-    MD_ITALIC,
-    MD_LINK,
-    MD_LINK_END,
-    MD_IMAGE,
-    MD_IMAGE_END,
-    _MD_COUNT
+    PE_TEXT,
+    PE_META,
+    PE_PARAGRAPH_BEGIN,
+    PE_PARAGRAPH_END,
+    PE_HEADING,
+    PE_HEADING_END,
+    PE_BOLD,
+    PE_ITALIC,
+    PE_LINK,
+    PE_LINK_END,
+    PE_IMAGE,
+    PE_IMAGE_END,
+    _PE_COUNT
 };
 
-const char* MdActionStrings[_MD_COUNT] = {
+const char* ElementTypeNames[_PE_COUNT] = {
     "TEXT",
     "META",
     "PARAGRAPH_BEGIN",
@@ -128,8 +128,8 @@ String ExpandTemplateStr(String template);
 Dictionary LoadConfig(const char* filepath);
 Variant GetConfig(String key);
 
-MarkdownItemArray ParseMarkdown(String markdown);
-String MarkdownToHtml(MarkdownItemArray markdown);
+PageElementArray ParseMarkdown(String markdown);
+String PageToHtml(PageElementArray markdown);
 Dictionary ParseMetadata(String metadata);
 Dictionary ParseConfig(String text);
 Variant ParseVariant(String text);
@@ -315,19 +315,19 @@ int main(int argc, char** argv)
         String markdown = ExpandTemplateStr(md_file);
         StrFree(&md_file);
 
-        MarkdownItemArray elements = ParseMarkdown(markdown);
+        PageElementArray elements = ParseMarkdown(markdown);
         
 
         // for (int i = 0; i < elements.count; i++)
         // {
-        //     printf("> %s\n", MdActionStrings[elements.items[i].type]);
+        //     printf("> %s\n", ElementTypeNames[elements.items[i].type]);
         //     if (elements.items[i].content.length > 0)
         //     {
         //         printf(STR_PRI"\n", STR_EXPAND(elements.items[i].content));
         //     }
         // }
         
-        String html_output = MarkdownToHtml(elements);
+        String html_output = PageToHtml(elements);
 
 
         // NOTE: The strings in this array should all be owned elsewhere
@@ -491,7 +491,7 @@ Variant GetConfig(String key)
 }
 
 
-void ParseMarkdownInlines(MarkdownItemArray* items, String text)
+void ParseMarkdownInlines(PageElementArray* items, String text)
 {
     // NOTE: Text
     String it = text;
@@ -502,7 +502,7 @@ void ParseMarkdownInlines(MarkdownItemArray* items, String text)
             if (advance > 0)
             {
                 String content = StrMakeWindow(text, 0, advance);
-                ra_append(items, ((MarkdownItem){ .type = MD_TEXT, .content = content }));
+                ra_append(items, ((PageElement){ .type = PE_TEXT, .content = content }));
                 text = StrTrimBegin(text, content.length);
             }
             
@@ -523,9 +523,9 @@ void ParseMarkdownInlines(MarkdownItemArray* items, String text)
                         String content = StrMakeWindow(it, text_open + 1, text_close - (text_open + 1));
                         String link = StrMakeWindow(it, url_open + 1, url_close - url_open - 1);
                         
-                        ra_append(items, ((MarkdownItem){ .type = is_image ? MD_IMAGE : MD_LINK, .content = link }));
+                        ra_append(items, ((PageElement){ .type = is_image ? PE_IMAGE : PE_LINK, .content = link }));
                         ParseMarkdownInlines(items, content);
-                        ra_append(items, ((MarkdownItem){ .type = is_image ? MD_IMAGE_END : MD_LINK_END }));
+                        ra_append(items, ((PageElement){ .type = is_image ? PE_IMAGE_END : PE_LINK_END }));
                         
                         it = StrTrimBegin(text, url_close + 1);
                         text = it;
@@ -542,12 +542,12 @@ void ParseMarkdownInlines(MarkdownItemArray* items, String text)
             if (advance > 0)
             {
                 String content = StrMakeWindow(text, 0, advance);
-                ra_append(items, ((MarkdownItem){ .type = MD_TEXT, .content = content }));
+                ra_append(items, ((PageElement){ .type = PE_TEXT, .content = content }));
                 text = StrTrimBegin(text, content.length);
             }
 
-            ra_append(items, (MarkdownItem){ .type = MD_BOLD });
-            ra_append(items, (MarkdownItem){ .type = MD_ITALIC });
+            ra_append(items, (PageElement){ .type = PE_BOLD });
+            ra_append(items, (PageElement){ .type = PE_ITALIC });
             it = StrTrimBegin(it, 3);
 
             text = it;
@@ -558,11 +558,11 @@ void ParseMarkdownInlines(MarkdownItemArray* items, String text)
             if (advance > 0)
             {
                 String content = StrMakeWindow(text, 0, advance);
-                ra_append(items, ((MarkdownItem){ .type = MD_TEXT, .content = content }));
+                ra_append(items, ((PageElement){ .type = PE_TEXT, .content = content }));
                 text = StrTrimBegin(text, content.length);
             }
 
-            ra_append(items, (MarkdownItem){ .type = MD_BOLD });
+            ra_append(items, (PageElement){ .type = PE_BOLD });
             it = StrTrimBegin(it, 2);
 
             text = it;
@@ -574,11 +574,11 @@ void ParseMarkdownInlines(MarkdownItemArray* items, String text)
             if (advance > 0)
             {
                 String content = StrMakeWindow(text, 0, advance);
-                ra_append(items, ((MarkdownItem){ .type = MD_TEXT, .content = content }));
+                ra_append(items, ((PageElement){ .type = PE_TEXT, .content = content }));
                 text = StrTrimBegin(text, content.length);
             }
 
-            ra_append(items, (MarkdownItem){ .type = MD_ITALIC });
+            ra_append(items, (PageElement){ .type = PE_ITALIC });
             it = StrTrimBegin(it, 1);
 
             text = it;
@@ -595,7 +595,7 @@ void ParseMarkdownInlines(MarkdownItemArray* items, String text)
     if (advance > 0)
     {
         String content = StrMakeWindow(text, 0, advance);
-        ra_append(items, ((MarkdownItem){ .type = MD_TEXT, .content = content }));
+        ra_append(items, ((PageElement){ .type = PE_TEXT, .content = content }));
         text = StrTrimBegin(text, content.length);
     }
 }
@@ -618,9 +618,9 @@ bool IsHeading(String str)
     return str.buffer[i] == ' ';
 }
 
-MarkdownItemArray ParseMarkdown(String markdown)
+PageElementArray ParseMarkdown(String markdown)
 {
-    MarkdownItemArray items = {0};
+    PageElementArray items = {0};
     String it = StrMakeWindow(markdown, 0, markdown.length);
 
     // Check for meta
@@ -642,8 +642,8 @@ MarkdownItemArray ParseMarkdown(String markdown)
         {
             meta_it = StrMakeWindow(meta_it, 0, end);
 
-            MarkdownItem item = {0};
-            item.type = MD_META;
+            PageElement item = {0};
+            item.type = PE_META;
             item.content = meta_it;
             ra_append(&items, item);
 
@@ -677,9 +677,9 @@ MarkdownItemArray ParseMarkdown(String markdown)
 
             block_text = StrTrimBegin(block_text, 1);
 
-            ra_append(&items, ((MarkdownItem){.type = MD_HEADING, .level = level }));
+            ra_append(&items, ((PageElement){.type = PE_HEADING, .level = level }));
             ParseMarkdownInlines(&items, block_text);
-            ra_append(&items, ((MarkdownItem){.type = MD_HEADING_END, .level = level }));
+            ra_append(&items, ((PageElement){.type = PE_HEADING_END, .level = level }));
 
             it = StrTrimBegin(it, end + 1);
 
@@ -703,13 +703,13 @@ MarkdownItemArray ParseMarkdown(String markdown)
         {
             size_t end = StrFind(it, StrLit("\n\n"));
             end = (end == StrInvalidIndex ? it.length : end);
-            ra_append(&items, (MarkdownItem){.type = MD_PARAGRAPH_BEGIN});
+            ra_append(&items, (PageElement){.type = PE_PARAGRAPH_BEGIN});
 
             block_text = StrMakeWindow(it, 0, end);
             
             ParseMarkdownInlines(&items, block_text);
             
-            ra_append(&items, (MarkdownItem){.type = MD_PARAGRAPH_END});
+            ra_append(&items, (PageElement){.type = PE_PARAGRAPH_END});
             
             it = StrTrimBegin(it, end + 2);
         }
@@ -720,7 +720,7 @@ MarkdownItemArray ParseMarkdown(String markdown)
     return items;
 }
 
-String MarkdownToHtml(MarkdownItemArray markdown)
+String PageToHtml(PageElementArray markdown)
 {
     String result = {0};
 
@@ -729,46 +729,46 @@ String MarkdownToHtml(MarkdownItemArray markdown)
 
     for (int i = 0; i < markdown.count; i++)
     {
-        MarkdownItem* item = &markdown.items[i];
+        PageElement* item = &markdown.items[i];
         switch (item->type) {
-            case MD_TEXT:{
+            case PE_TEXT:{
                 StrAppend(&result, item->content);
             } break;
 
-            case MD_HEADING:{
+            case PE_HEADING:{
                 StrAppend(&result, StrLit("<h"));
                 char str[2] = {"0123456789"[item->level], 0};
                 StrAppend(&result, Str(str));
                 StrAppend(&result, StrLit(">"));
             } break;
 
-            case MD_HEADING_END:{
+            case PE_HEADING_END:{
                 StrAppend(&result, StrLit("</h"));
                 char str[2] = {"0123456789"[item->level], 0};
                 StrAppend(&result, Str(str));
                 StrAppend(&result, StrLit(">\n"));
             } break;
 
-            case MD_PARAGRAPH_BEGIN:{
+            case PE_PARAGRAPH_BEGIN:{
                 StrAppend(&result, StrLit("<p>"));
             } break;
 
-            case MD_PARAGRAPH_END:{
+            case PE_PARAGRAPH_END:{
                 StrAppend(&result, StrLit("</p>\n"));
             } break;
 
-            case MD_LINK:{
+            case PE_LINK:{
                 StrAppend(&result, StrLit("<a href=\""));
                 StrAppend(&result, item->content);
                 StrAppend(&result, StrLit("\">"));
             } break;
 
-            case MD_LINK_END:{
+            case PE_LINK_END:{
                 StrAppend(&result, StrLit("</a>"));
             } break;
 
 
-            case MD_IMAGE:{
+            case PE_IMAGE:{
                 StrAppend(&result, StrLit("<img src=\""));
                 StrAppend(&result, item->content);
                 StrAppend(&result, StrLit("\" alt=\">"));
@@ -777,7 +777,7 @@ String MarkdownToHtml(MarkdownItemArray markdown)
                 // NOTE: This is kind of hacky, we're getting all the text content of any items withing the image
                 for (int j = i + 1; j < markdown.count; j++)
                 {
-                    if (markdown.items[j].type == MD_IMAGE_END)
+                    if (markdown.items[j].type == PE_IMAGE_END)
                     {
                         i = j - 1;
                         break;
@@ -789,11 +789,11 @@ String MarkdownToHtml(MarkdownItemArray markdown)
 
             } break;
 
-            case MD_IMAGE_END:{
+            case PE_IMAGE_END:{
                 StrAppend(&result, StrLit("</img>"));
             } break;
 
-            case MD_BOLD:{
+            case PE_BOLD:{
                 if (!is_bold)
                 {
                     StrAppend(&result, StrLit("<strong>"));
@@ -806,7 +806,7 @@ String MarkdownToHtml(MarkdownItemArray markdown)
                 }
             } break;
 
-            case MD_ITALIC:{
+            case PE_ITALIC:{
                 if (!is_italic)
                 {
                     StrAppend(&result, StrLit("<em>"));
