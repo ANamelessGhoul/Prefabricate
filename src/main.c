@@ -130,7 +130,7 @@ Variant GetConfig(String key);
 
 PageElementArray ParseMarkdown(String markdown);
 String PageToHtml(PageElementArray markdown);
-Dictionary ParseMetadata(String metadata);
+Dictionary ParseMetadata(String text, size_t* metadata_end);
 Dictionary ParseConfig(String text);
 Variant ParseVariant(String text);
 Variant ParseVariantIterative(String* text);
@@ -181,8 +181,10 @@ String TrimSpacesBegin(String string);
 String TrimSpacesEnd(String string);
 
 bool MakeDirectory(String dir);
+bool MakeDirectoryRecursive(String dir);
 void ScanDirectoryFiles(String basePath, StringArray *files, bool scanSubdirs);
 bool ChangeDirectory(const char *dirPath);
+bool CopyDirectory(const char* source, const char* dest);
 
 
 #define TEST_CASE(input, output) do { Variant result = ParseVariant(StrLit(input)); Variant truth = VarMake(output); if (VarEqual(result, truth)) { printf("SUCCESS:\n"); } else { printf("X FAILURE:\n"); } VarPrint(result); VarFree(&result); VarFree(&truth); } while(0)
@@ -285,6 +287,11 @@ int main(int argc, char** argv)
         StrFree(&str);
 
         VarFree(&array);
+
+        MakeDirectoryRecursive(StrLit("test/subfolder/subsubfolder"));
+        MakeDirectoryRecursive(StrLit("test/makes/directories/"));
+
+        CopyDirectory("test", "test_copy");
         return 0;
     }
 #endif // ONLY_TESTS
@@ -293,12 +300,67 @@ int main(int argc, char** argv)
     STATE.templates_folder = StrLit("./templates/");
     STATE.config = LoadConfig("site.cfg");
     Variant output_folder_var = GetConfig(StrLit("output_folder"));
+    String output_folder = {0};
     if (output_folder_var.type == VAR_STRING)
     {
-        MakeDirectory(output_folder_var.as.string);
+        output_folder = output_folder_var.as.string;
+        MakeDirectoryRecursive(output_folder);
     }
 
+
+    Variant copy_to_output_var = GetConfig(StrLit("copy_to_output"));
+    if (copy_to_output_var.type == VAR_STRING)
+    {
+        
+        String* source = VarAsString(&copy_to_output_var);
+        
+        if (source)
+        {
+            String dest = StrMakeOnStack(512);
+            dest.flags |= STR_FLAG_FIXED_SIZE;
+            StrPathAppend(&dest, output_folder);
+            StrPathAppend(&dest, *source);
+            StrNullTerminate(&dest);
+            CopyDirectory(StrTempCstr(*source), dest.buffer);
+        }
+    }
+    else if (copy_to_output_var.type == VAR_ARRAY)
+    {
+        Array* copy_to_output = VarAsArray(&copy_to_output_var);
+        String dest = StrMakeOnStack(512);
+        dest.flags |= STR_FLAG_FIXED_SIZE;
+        for (int i = 0; i < copy_to_output->count; i++)
+        {
+            String* source = VarAsString(&copy_to_output->items[i]);
+            
+            if (source)
+            {
+                StrClear(&dest);
+                StrPathAppend(&dest, output_folder);
+                StrPathAppend(&dest, *source);
+                StrNullTerminate(&dest);
+                CopyDirectory(StrTempCstr(*source), dest.buffer);
+            }
+        }
+    }
+
+
     StringArray pages = {0};
+    Variant sources_var = GetConfig(StrLit("pages"));
+    Array* sources_to_add = VarAsArray(&sources_var);
+    if (sources_to_add)
+    {
+        for (int i = 0; i < sources_to_add->count; i++)
+        {
+            String* source = VarAsString(&sources_to_add->items[i]);
+            if (source)
+            {
+                ra_append(&pages, StrCopy(*source));
+            }
+        }
+    }
+
+
     Variant pages_folder_var = GetConfig(StrLit("pages_folder"));
     if (pages_folder_var.type == VAR_STRING)
     {
@@ -309,31 +371,26 @@ int main(int argc, char** argv)
     for (int i = 0; i < pages.count; i++)
     {
         printf(STR_PRI"\n", STR_EXPAND(pages.items[i]));
-        String md_file = LoadEntireFile(StrTempCstr(pages.items[i]));
-        STATE.current_metadata = ParseMetadata(md_file);
+        String page_file = LoadEntireFile(StrTempCstr(pages.items[i]));
+        size_t offset = 0;
+        STATE.current_metadata = ParseMetadata(page_file, &offset);
+
+        String expanded_page = ExpandTemplateStr(StrTrimBegin(page_file, offset));
+        StrFree(&page_file);
+
+        if (StrEndsWith(pages.items[i], StrLit(".md")))
+        {
+            PageElementArray elements = ParseMarkdown(expanded_page);
+            String html_output = PageToHtml(elements);
+
+            // NOTE: The strings in this array should all be owned by expanded_page
+            ra_free(&elements);
+            StrFree(&expanded_page);
+
+            expanded_page = html_output;
+        }
         
-        String markdown = ExpandTemplateStr(md_file);
-        StrFree(&md_file);
-
-        PageElementArray elements = ParseMarkdown(markdown);
-        
-
-        // for (int i = 0; i < elements.count; i++)
-        // {
-        //     printf("> %s\n", ElementTypeNames[elements.items[i].type]);
-        //     if (elements.items[i].content.length > 0)
-        //     {
-        //         printf(STR_PRI"\n", STR_EXPAND(elements.items[i].content));
-        //     }
-        // }
-        
-        String html_output = PageToHtml(elements);
-
-
-        // NOTE: The strings in this array should all be owned elsewhere
-        ra_free(&elements);
-
-        DictionarySet(&STATE.current_metadata, StrLit("content"), VarStr(html_output));
+        DictionarySet(&STATE.current_metadata, StrLit("content"), VarStr(expanded_page));
 
 
         String template_path = StrMakeOnStack(512);
@@ -356,7 +413,7 @@ int main(int argc, char** argv)
             }
             
             StrPathAppend(&out_path, path_param.as.string);
-            if (MakeDirectory(out_path))
+            if (MakeDirectoryRecursive(out_path))
             {
                 String output = {0};
                 if (has_template)
@@ -365,7 +422,7 @@ int main(int argc, char** argv)
                 }
                 else
                 {
-                    output = html_output;
+                    output = expanded_page;
                 }
                 StrPathAppend(&out_path, StrLit("index.html"));
                 
@@ -373,10 +430,8 @@ int main(int argc, char** argv)
                 StrFree(&output);
             }
         }
-        StrFree(&html_output);
-        
 
-        StrFree(&markdown);
+        StrFree(&expanded_page);
         DictionaryFree(&STATE.current_metadata);
     }
 
@@ -386,10 +441,6 @@ int main(int argc, char** argv)
 
     DictionaryFree(&STATE.config);
     DictionaryFree(&STATE.current_metadata);
-
-    // printf(STR_PRI"\n", STR_EXPAND(html_output));
-    // WriteFile("./markdown.html", html_output);
-
     
 }
 
@@ -824,11 +875,12 @@ String PageToHtml(PageElementArray markdown)
     return result;
 }
 
-Dictionary ParseMetadata(String text)
+Dictionary ParseMetadata(String text, size_t* metadata_end)
 {
     size_t begin = StrFind(text, StrLit("---"));
     size_t next = StrFindFrom(text, StrLit("\n"), begin);
     size_t end = StrFindFrom(text, StrLit("---"), next);
+    if (metadata_end) *metadata_end = end + 3;
     
     String it = StrMakeWindow(text, next + 1, end - (next + 1));
 
@@ -1784,11 +1836,13 @@ String TrimSpacesEnd(String string)
     #define CHDIR chdir
 #endif
 
-#include "errno.h"
+#include <errno.h>
+#include <stdlib.h>
 
 bool MakeDirectory(String dir)
 {
     int result = 0;
+    
     MKDIR(StrTempCstr(dir));
 
     if (result == 0 || errno == EEXIST)
@@ -1798,6 +1852,34 @@ bool MakeDirectory(String dir)
 
     return false;
 }
+
+bool MakeDirectoryRecursive(String dir)
+{
+    bool success = true;
+    size_t it = 0; 
+    while (it < dir.length)
+    {
+        size_t last_it = it;
+        it = StrFindFrom(dir, StrLit("/"), last_it);
+        if (it == StrInvalidIndex)
+        {
+            it = dir.length;
+        }
+
+        String part = StrMakeWindow(dir, 0, it);
+        it++; // Skip the separator for the next part
+        if (part.length > 0)
+        {
+            if (!MakeDirectory(part))
+            {
+                return false;
+            }
+        }
+    }
+
+    return success;
+}
+
 
 void ScanDirectoryFiles(String basePath, StringArray *files, bool scanSubdirs)
 {
@@ -1848,4 +1930,21 @@ bool ChangeDirectory(const char *dirPath)
 {
     bool result = CHDIR(dirPath);
     return (result == 0);
+}
+
+bool CopyDirectory(const char* source, const char* dest)
+{
+    String command = {0};
+    #ifdef _WIN32
+    command = StrTempSprintf("Xcopy /E /I /Y %s %s", source, dest);
+    #else
+    command = StrTempSprintf("cp -R -T -f %s %s", source, dest);
+    #endif
+    StrNullTerminate(&command);
+
+    int result = system(command.buffer);
+
+    StrFree(&command); // Just in case we somehow overflowed the buffer
+
+    return result == 0;
 }
