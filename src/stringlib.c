@@ -311,7 +311,8 @@ size_t StrFindFrom(String self, String other, size_t from)
 }
 
 
-size_t StrRFind(String self, String other)
+// NOTE: This function isn't nearly as efficient as the forward one but should be good enough for now
+size_t StrFindReverse(String self, String other)
 {
     if (other.length == 0)
     {
@@ -413,7 +414,7 @@ void StrPathAppend(String* self, String other)
 
 String StrFileExtension(String self)
 {
-    size_t extension_begin = StrRFind(self, Str("."));
+    size_t extension_begin = StrFindReverse(self, Str("."));
     if (extension_begin == StrInvalidIndex)
     {
         return (String){ .flags = STR_FLAG_WINDOW };
@@ -424,7 +425,7 @@ String StrFileExtension(String self)
 
 String StrFileName(String self)
 {
-    size_t filename_begin = StrRFind(self, Str(STR_PATH_SEPARATOR));
+    size_t filename_begin = StrFindReverse(self, Str(STR_PATH_SEPARATOR));
     if (filename_begin == StrInvalidIndex)
     {
         return (String){ .flags = STR_FLAG_WINDOW };

@@ -109,16 +109,33 @@ struct Variant
 };
 
 
+typedef struct DictionaryArray
+{
+    RA_MEMBERS(Dictionary)
+} DictionaryArray;
+
+typedef struct Page
+{
+    String source_path;
+    String file;
+    String content_window;
+    Dictionary metadata;
+} Page;
+
 struct 
 {
     Dictionary config;
-    Dictionary current_metadata;
+    Dictionary* current_metadata;
 
     String templates_folder;
     String pages_folder;
+    String output_folder;
 } STATE;
 
 
+Page PageLoad(String path);
+void PageExport(Page* page); // TODO: Return success, and take page by value once we have stacked metadata
+void PageFree(Page* page);
 
 String LoadEntireFile(const char* filepath);
 void WriteFile(const char* filepath, String text);
@@ -127,6 +144,7 @@ String ExpandTemplate(const char* filepath);
 String ExpandTemplateStr(String template);
 Dictionary LoadConfig(const char* filepath);
 Variant GetConfig(String key);
+String GetConfigString(String key);
 
 PageElementArray ParseMarkdown(String markdown);
 String PageToHtml(PageElementArray markdown);
@@ -135,11 +153,13 @@ Dictionary ParseConfig(String text);
 Variant ParseVariant(String text);
 Variant ParseVariantIterative(String* text);
 
+Dictionary DictionaryCopy(Dictionary dict);
 void DictionaryFree(Dictionary* dict);
 bool DictionaryHasKey(Dictionary dict, String key);
 Variant DictionaryGet(Dictionary dict, String key);
 void DictionarySet(Dictionary* dict, String key, Variant value);
 
+Array ArrayCopy(Array array);
 void ArrayFree(Array* array);
 void ArrayPush(Array* array, Variant variant);
 
@@ -296,15 +316,16 @@ int main(int argc, char** argv)
     }
 #endif // ONLY_TESTS
 
+
     STATE.pages_folder = StrLit("./pages/");
     STATE.templates_folder = StrLit("./templates/");
     STATE.config = LoadConfig("site.cfg");
     Variant output_folder_var = GetConfig(StrLit("output_folder"));
-    String output_folder = {0};
+    STATE.output_folder = (String){0};
     if (output_folder_var.type == VAR_STRING)
     {
-        output_folder = output_folder_var.as.string;
-        MakeDirectoryRecursive(output_folder);
+        STATE.output_folder = output_folder_var.as.string;
+        MakeDirectoryRecursive(STATE.output_folder);
     }
 
 
@@ -318,7 +339,7 @@ int main(int argc, char** argv)
         {
             String dest = StrMakeOnStack(512);
             dest.flags |= STR_FLAG_FIXED_SIZE;
-            StrPathAppend(&dest, output_folder);
+            StrPathAppend(&dest, STATE.output_folder);
             StrPathAppend(&dest, *source);
             StrNullTerminate(&dest);
             CopyDirectory(StrTempCstr(*source), dest.buffer);
@@ -336,13 +357,55 @@ int main(int argc, char** argv)
             if (source)
             {
                 StrClear(&dest);
-                StrPathAppend(&dest, output_folder);
+                StrPathAppend(&dest, STATE.output_folder);
                 StrPathAppend(&dest, *source);
                 StrNullTerminate(&dest);
                 CopyDirectory(StrTempCstr(*source), dest.buffer);
             }
         }
     }
+
+
+    StringArray posts = {0};
+    Variant posts_var = GetConfig(StrLit("posts"));
+    Array* posts_to_add = VarAsArray(&posts_var);
+    if (posts_to_add)
+    {
+        for (int i = 0; i < posts_to_add->count; i++)
+        {
+            String* post_path = VarAsString(&posts_to_add->items[i]);
+            if (post_path)
+            {
+                ra_append(&posts, StrCopy(*post_path));
+            }
+        }
+    }
+
+    Variant posts_folder_var = GetConfig(StrLit("posts_folder"));
+    if (posts_folder_var.type == VAR_STRING)
+    {
+        ScanDirectoryFiles(posts_folder_var.as.string, &posts, true);
+    }
+
+    String articles_list_content = {0};
+
+    for (int i = 0; i < posts.count; i++)
+    {
+        printf(STR_PRI"\n", STR_EXPAND(posts.items[i]));
+        Page page = PageLoad(posts.items[i]);
+        
+        STATE.current_metadata = &page.metadata; // TODO: Create a stack of metadata to go through instead of this awkwardness
+        String expanded = ExpandTemplate("templates/post_list_item.html");
+        StrAppend(&articles_list_content, expanded);
+        StrFree(&expanded);
+
+        PageExport(&page);
+        PageFree(&page);
+        
+    }
+
+    DictionarySet(&STATE.config, StrLit("post_list_content"), VarStr(articles_list_content));
+    StrFree(&articles_list_content);
 
 
     StringArray pages = {0};
@@ -360,94 +423,161 @@ int main(int argc, char** argv)
         }
     }
 
-
     Variant pages_folder_var = GetConfig(StrLit("pages_folder"));
     if (pages_folder_var.type == VAR_STRING)
     {
         ScanDirectoryFiles(pages_folder_var.as.string, &pages, true);
     }
 
-
     for (int i = 0; i < pages.count; i++)
     {
         printf(STR_PRI"\n", STR_EXPAND(pages.items[i]));
-        String page_file = LoadEntireFile(StrTempCstr(pages.items[i]));
-        size_t offset = 0;
-        STATE.current_metadata = ParseMetadata(page_file, &offset);
-
-        String expanded_page = ExpandTemplateStr(StrTrimBegin(page_file, offset));
-        StrFree(&page_file);
-
-        if (StrEndsWith(pages.items[i], StrLit(".md")))
-        {
-            PageElementArray elements = ParseMarkdown(expanded_page);
-            String html_output = PageToHtml(elements);
-
-            // NOTE: The strings in this array should all be owned by expanded_page
-            ra_free(&elements);
-            StrFree(&expanded_page);
-
-            expanded_page = html_output;
-        }
-        
-        DictionarySet(&STATE.current_metadata, StrLit("content"), VarStr(expanded_page));
-
-
-        String template_path = StrMakeOnStack(512);
-        Variant template = DictionaryGet(STATE.current_metadata, StrLit("template"));
-        String* template_str = VarAsString(&template);
-        bool has_template = template_str;
-        if (template_str)
-        {
-            StrPathAppend(&template_path, STATE.templates_folder);
-            StrPathAppend(&template_path, *template_str);
-        }
-        
-        Variant path_param = DictionaryGet(STATE.current_metadata, StrLit("path"));
-        if (path_param.type == VAR_STRING)
-        {
-            String out_path = StrMakeOnStack(512);
-            if (output_folder_var.type == VAR_STRING)
-            {
-                StrPathAppend(&out_path, output_folder_var.as.string);
-            }
-            
-            StrPathAppend(&out_path, path_param.as.string);
-            if (MakeDirectoryRecursive(out_path))
-            {
-                String output = {0};
-                if (has_template)
-                {
-                    output = ExpandTemplate(StrTempCstr(template_path));
-                }
-                else
-                {
-                    output = expanded_page;
-                }
-                StrPathAppend(&out_path, StrLit("index.html"));
-                
-                WriteFile(StrTempCstr(out_path), output);
-                StrFree(&output);
-            }
-        }
-
-        StrFree(&expanded_page);
-        DictionaryFree(&STATE.current_metadata);
+        Page page = PageLoad(pages.items[i]);
+        PageExport(&page);
+        PageFree(&page);
     }
+
+    for (int i = 0; i < pages.count; i++)
+    {
+        StrFree(&pages.items[i]);
+    }
+    ra_free(&pages);
+
+    for (int i = 0; i < posts.count; i++)
+    {
+        StrFree(&posts.items[i]);
+    }
+    ra_free(&posts);
 
     //
     // Global cleanup
     //
 
     DictionaryFree(&STATE.config);
-    DictionaryFree(&STATE.current_metadata);
-    
 }
 
 
 //
 // IMPLEMENTATION
 //
+
+Page PageLoad(String path)
+{
+    Page result = {0};
+    result.source_path = StrCopy(path);
+    result.file = LoadEntireFile(StrTempCstr(path));
+    if (result.file.length == 0)
+    {
+        return (Page){0};
+    }
+
+    size_t offset = 0;
+    result.metadata = ParseMetadata(result.file, &offset);
+    result.content_window = StrMakeWindow(result.file, offset, result.file.length - offset);
+
+    Variant path_param = DictionaryGet(result.metadata, StrLit("path"));
+    String url_str = {0};
+    if (path_param.type != VAR_STRING)
+    {
+        size_t extension_separator = StrFindReverse(result.source_path, StrLit("."));
+        if (extension_separator == StrInvalidIndex)
+        {
+            extension_separator = result.source_path.length;
+        }
+        size_t filename_separator = StrFindReverse(result.source_path, StrLit("/"));
+        if (filename_separator == StrInvalidIndex)
+        {
+            filename_separator = 0;
+        }
+        url_str = StrMakeWindow(result.source_path, filename_separator, extension_separator - filename_separator);
+        DictionarySet(&result.metadata, StrLit("path"), VarStr(url_str));
+    }
+
+    return result;
+}
+
+void PageExport(Page* page)
+{
+    STATE.current_metadata = &page->metadata;
+
+    String expanded_page = ExpandTemplateStr(page->content_window);
+
+    if (StrEndsWith(page->source_path, StrLit(".md")))
+    {
+        PageElementArray elements = ParseMarkdown(expanded_page);
+        String html_output = PageToHtml(elements);
+
+        // NOTE: The strings in this array should all be owned by expanded_page
+        ra_free(&elements);
+        StrFree(&expanded_page);
+
+        expanded_page = html_output;
+    }
+    
+    DictionarySet(STATE.current_metadata, StrLit("content"), VarStr(expanded_page));
+
+
+    String template_path = StrMakeOnStack(512);
+    Variant template = DictionaryGet(*STATE.current_metadata, StrLit("template"));
+    String* template_str = VarAsString(&template);
+    bool has_template = template_str;
+    if (template_str)
+    {
+        StrPathAppend(&template_path, STATE.templates_folder);
+        StrPathAppend(&template_path, *template_str);
+    }
+    
+    Variant path_param = DictionaryGet(*STATE.current_metadata, StrLit("path"));
+    String path_str = {0};
+    if (path_param.type == VAR_STRING)
+    {
+        path_str = path_param.as.string;
+    }
+
+    if (path_str.length > 0)
+    {
+        String out_path = StrMakeOnStack(512);
+        StrPathAppend(&out_path, STATE.output_folder);
+        
+        StrPathAppend(&out_path, path_str);
+        if (MakeDirectoryRecursive(out_path))
+        {
+            String output = {0};
+            if (has_template)
+            {
+                output = ExpandTemplate(StrTempCstr(template_path));
+            }
+            else
+            {
+                output = expanded_page;
+            }
+            StrPathAppend(&out_path, StrLit("index.html"));
+            
+            WriteFile(StrTempCstr(out_path), output);
+            StrFree(&output);
+        }
+        else
+        {
+            printf("ERROR: couldn't create directory %s", StrTempCstr(out_path));
+        }
+    }
+    else
+    {
+        printf("ERROR: couldn't not determine path for page %s", StrTempCstr(page->source_path));
+    }
+
+    StrFree(&expanded_page);
+    STATE.current_metadata = NULL;
+}
+
+void PageFree(Page* page)
+{
+    StrFree(&page->source_path);
+    StrFree(&page->file);
+    page->content_window = (String){0};
+
+    DictionaryFree(&page->metadata);
+}
 
 
 String LoadEntireFile(const char* filepath)
@@ -508,7 +638,7 @@ String ExpandTemplateStr(String template)
             key = StrTrimEnd(key, 1);
         }
 
-        Variant value = DictionaryGet(STATE.current_metadata, key);
+        Variant value = DictionaryGet(*STATE.current_metadata, key);
         if (value.type == VAR_NIL)
         {
             value = GetConfig(key);
@@ -539,6 +669,13 @@ Dictionary LoadConfig(const char* filepath)
 Variant GetConfig(String key)
 {
     return DictionaryGet(STATE.config, key);
+}
+
+String GetConfigString(String key)
+{
+    Variant value = DictionaryGet(STATE.config, key);
+    String* value_str = VarAsString(&value);
+    return value_str ? *value_str : (String){0};
 }
 
 
@@ -880,9 +1017,12 @@ Dictionary ParseMetadata(String text, size_t* metadata_end)
     size_t begin = StrFind(text, StrLit("---"));
     size_t next = StrFindFrom(text, StrLit("\n"), begin);
     size_t end = StrFindFrom(text, StrLit("---"), next);
-    if (metadata_end) *metadata_end = end + 3;
     
     String it = StrMakeWindow(text, next + 1, end - (next + 1));
+    if (it.length > 0 && metadata_end)
+    {
+        *metadata_end = end + 3;
+    }
 
     return ParseConfig(it);
 }
@@ -1268,6 +1408,22 @@ Variant ParseVariantIterative(String* out_it)
     return (Variant){ VAR_NIL };
 }
 
+Dictionary DictionaryCopy(Dictionary dict)
+{
+    Dictionary copy = {0};
+    ra_reserve(&copy.keys, dict.keys.count);
+    ra_reserve(&copy.values, dict.keys.count);
+    
+    for (int i = 0; i < dict.keys.count; i++)
+    {
+        ra_append(&copy.keys, StrCopy(dict.keys.items[i]));
+        ra_append(&copy.values, VarCopy(dict.values.items[i]));
+    }
+
+    return copy;
+}
+
+
 void DictionaryFree(Dictionary* dict)
 {
     for (int i = 0; i < dict->keys.count; i++)
@@ -1328,6 +1484,20 @@ void DictionarySet(Dictionary* dict, String key, Variant value)
     }
 
 }
+
+Array ArrayCopy(Array array)
+{
+    Array copy = {0};
+    ra_reserve(&copy, array.count);
+    
+    for (int i = 0; i < array.count; i++)
+    {
+        copy.items[i] = VarCopy(array.items[i]);
+    }
+
+    return copy;
+}
+
 
 void ArrayFree(Array* array)
 {
@@ -1446,12 +1616,7 @@ Variant VarArray(Array array)
 {
     Variant result = {0};
     result.type = VAR_ARRAY;
-    ra_reserve(&result.as.array, array.count);
-    
-    for (int i = 0; i < array.count; i++)
-    {
-        result.as.array.items[i] = VarCopy(array.items[i]);
-    }
+    result.as.array = ArrayCopy(array);
 
     return result;
 }
@@ -1461,16 +1626,7 @@ Variant VarDictionary(Dictionary dictionary)
 {
     Variant result = {0};
     result.type = VAR_DICTIONARY;
-    ra_reserve(&result.as.dictionary.keys, dictionary.keys.count);
-    ra_reserve(&result.as.dictionary.values, dictionary.keys.count);
-    
-    for (int i = 0; i < dictionary.keys.count; i++)
-    {
-        ra_append(&result.as.dictionary.keys, StrCopy(dictionary.keys.items[i]));
-        ra_append(&result.as.dictionary.values, VarCopy(dictionary.values.items[i]));
-    }
-
-
+    result.as.dictionary = DictionaryCopy(dictionary);
     return result;
 }
 

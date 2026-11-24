@@ -1,9 +1,11 @@
-.vscode
+/.vscode
 
-site
-output
+/site
+/output
 
-generator
-generator.exe
+/generator
+/generator.exe
 
-TODO.md
+/TODO.md
+
+/build_release.sh

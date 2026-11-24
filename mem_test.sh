@@ -1,1 +1,1 @@
-valgrind --leak-check=full --show-realloc-size-zero=no ./generator
+valgrind --leak-check=full --show-leak-kinds=all --show-realloc-size-zero=no ./generator site

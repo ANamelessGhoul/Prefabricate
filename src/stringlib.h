@@ -91,6 +91,7 @@ String StrTempSprintf(const char* format, ...);
 
 size_t StrFind(String self, String other);
 size_t StrFindFrom(String self, String other, size_t from);
+size_t StrFindReverse(String self, String other);
 bool StrBeginsWith(String self, String target);
 bool StrEndsWith(String self, String target);
 
