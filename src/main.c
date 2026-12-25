@@ -1020,7 +1020,7 @@ String PageToHtml(PageElementArray markdown)
             case PE_IMAGE:{
                 StrAppend(&result, StrLit("<img src=\""));
                 StrAppend(&result, item->content);
-                StrAppend(&result, StrLit("\" alt=\">"));
+                StrAppend(&result, StrLit("\" alt=\""));
                 
 
                 // NOTE: This is kind of hacky, we're getting all the text content of any items withing the image
