@@ -485,12 +485,8 @@ Page PageLoad(String path)
     if (path_param.type != VAR_STRING)
     {
         size_t extension_separator = StrFindReverse(result.source_path, StrLit("."));
-        if (extension_separator == StrInvalidIndex)
-        {
-            extension_separator = result.source_path.length;
-        }
         size_t filename_separator = StrFindReverse(result.source_path, StrLit("/"));
-        if (filename_separator == StrInvalidIndex)
+        if (filename_separator >= result.source_path.length)
         {
             filename_separator = 0;
         }
@@ -642,7 +638,7 @@ String ExpandTemplateStr(String template)
     String output = (String){0};
     String it = template;
     size_t start = StrFind(it, StrLit("{%"));
-    while (start != StrInvalidIndex) {
+    while (start < it.length) {
         StrAppend(&output, StrMakeWindow(it, 0, start));
         it = StrMakeWindow(it, start, it.length - start);
         size_t end = StrFind(it, StrLit("%}"));
@@ -680,7 +676,7 @@ String ExpandTemplateStr(String template)
             while (content_it.length > 0)
             {
                 size_t line_end = StrFind(content_it, StrLit("\n"));
-                String line = StrMakeWindow(content_it, 0, line_end == StrInvalidIndex ? line_end : line_end + 1);
+                String line = StrMakeWindow(content_it, 0, line_end + 1);
                 if (!first_line)
                 {
                     for (int i = 0; i < indent_count; i++)
@@ -760,7 +756,7 @@ void ParseMarkdownInlines(PageElementArray* items, String text)
             size_t text_open = StrFind(it, StrLit("["));
             size_t text_close = StrFind(it, StrLit("]"));
             size_t other_text_open = StrFindFrom(it, StrLit("["), text_open + 1);
-            if (text_close < other_text_open && text_close != StrInvalidIndex)
+            if (text_close < other_text_open && text_close < it.length)
             {
                 if (text_close + 1 < it.length) // We have more text to parse
                 {
@@ -768,7 +764,7 @@ void ParseMarkdownInlines(PageElementArray* items, String text)
                     size_t url_close = StrFindFrom(it, StrLit(")"), url_open);
                     size_t other_url_open = StrFindFrom(it, StrLit("("), url_open + 1);
 
-                    if (url_open < other_url_open && url_open != StrInvalidIndex)
+                    if (url_open < other_url_open)
                     {
                         String content = StrMakeWindow(it, text_open + 1, text_close - (text_open + 1));
                         String link = StrMakeWindow(it, url_open + 1, url_close - url_open - 1);
@@ -888,7 +884,7 @@ PageElementArray ParseMarkdown(String markdown)
 
         size_t end = StrFind(meta_it, StrLit("---"));
         advance += end + 3;
-        if (end != StrInvalidIndex)
+        if (end < meta_it.length)
         {
             meta_it = StrMakeWindow(meta_it, 0, end);
 
@@ -915,8 +911,7 @@ PageElementArray ParseMarkdown(String markdown)
         else if (IsHeading(it))
         {
             size_t end = StrFind(it, StrLit("\n"));
-            end = (end == StrInvalidIndex ? it.length : end);
-            
+
             block_text = StrMakeWindow(it, 0, end);
             int level = 0;
             while(StrBeginsWith(block_text, StrLit("#")))
@@ -938,7 +933,7 @@ PageElementArray ParseMarkdown(String markdown)
         {
             // TODO: List item
             size_t end = StrFind(it, StrLit("\n"));
-            it = StrTrimBegin(it, end == StrInvalidIndex ? it.length : end);
+            it = StrTrimBegin(it, end);
         }
         else if (StrBeginsWith(it, StrLit("> ")))
         {
@@ -947,12 +942,11 @@ PageElementArray ParseMarkdown(String markdown)
             // Count "> " and add begin/end tags
 
             size_t end = StrFind(it, StrLit("\n"));
-            it = StrTrimBegin(it, end == StrInvalidIndex ? it.length : end);
+            it = StrTrimBegin(it, end);
         }
         else // Paragraph
         {
             size_t end = StrFind(it, StrLit("\n\n"));
-            end = (end == StrInvalidIndex ? it.length : end);
             ra_append(&items, (PageElement){.type = PE_PARAGRAPH_BEGIN});
 
             block_text = StrMakeWindow(it, 0, end);
@@ -1080,7 +1074,7 @@ Dictionary ParseMetadata(String text, size_t* metadata_end)
     size_t next = StrFindFrom(text, StrLit("\n"), begin);
     size_t end = StrFindFrom(text, StrLit("---"), next);
 
-    if (begin == StrInvalidIndex || end == StrInvalidIndex)
+    if (begin >= text.length || end >= text.length)
     {
         return (Dictionary){0};
     }
@@ -1166,7 +1160,7 @@ Variant ParseVariantIterative(String* out_it)
                 const char escape_results[] = {0x08, 0x09, 0x0A, 0x0C, 0x0D, 0x1B, 0x22, 0x5C};
                 const char escape_chars[] = "btnfre\"\\xuU";
                 size_t escape_index = StrFind(StrLit(escape_chars), Str((char[2]){ next, 0 }));
-                if (escape_index != StrInvalidIndex)
+                if (escape_index < StrLit(escape_chars).length)
                 {
                     // Copy chunk until \ character
                     if (it > copy_begin)
@@ -2084,10 +2078,6 @@ bool MakeDirectoryRecursive(String dir)
     {
         size_t last_it = it;
         it = StrFindFrom(dir, StrLit("/"), last_it);
-        if (it == StrInvalidIndex)
-        {
-            it = dir.length;
-        }
 
         String part = StrMakeWindow(dir, 0, it);
         it++; // Skip the separator for the next part

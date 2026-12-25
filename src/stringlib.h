@@ -28,8 +28,6 @@
 
 #define StrMakeOnStack(n) StrMakeStatic(alloca(n), n)
 
-#define StrInvalidIndex (size_t)(-1)
-
 #define STR_BIT(n) (1 << n)
 enum StringFlags{
     STR_FLAG_ERROR  = STR_BIT(0),

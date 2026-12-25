@@ -305,7 +305,7 @@ size_t StrFindFrom(String self, String other, size_t from)
     void* found = memmem(self.buffer + from, self.length - from, other.buffer, other.length);
     if (found == NULL)
     {
-        return StrInvalidIndex;
+        return self.length;
     }
     return (char*)found - self.buffer;
 }
@@ -316,7 +316,7 @@ size_t StrFindReverse(String self, String other)
 {
     if (other.length == 0)
     {
-        return StrInvalidIndex;
+        return self.length;
     }
 
     size_t n = self.length - other.length;
@@ -334,7 +334,7 @@ size_t StrFindReverse(String self, String other)
         }
     }
 
-    return StrInvalidIndex;
+    return self.length;
 }
 
 bool StrBeginsWith(String self, String target)
@@ -415,7 +415,7 @@ void StrPathAppend(String* self, String other)
 String StrFileExtension(String self)
 {
     size_t extension_begin = StrFindReverse(self, Str("."));
-    if (extension_begin == StrInvalidIndex)
+    if (extension_begin >= self.length)
     {
         return (String){ .flags = STR_FLAG_WINDOW };
     }
@@ -426,7 +426,7 @@ String StrFileExtension(String self)
 String StrFileName(String self)
 {
     size_t filename_begin = StrFindReverse(self, Str(STR_PATH_SEPARATOR));
-    if (filename_begin == StrInvalidIndex)
+    if (filename_begin >= self.length)
     {
         return (String){ .flags = STR_FLAG_WINDOW };
     }
