@@ -397,6 +397,7 @@ int main(int argc, char** argv)
     {
         printf(STR_PRI"\n", STR_EXPAND(posts.items[i]));
         Page page = PageLoad(posts.items[i]);
+        PageProcess(&page);
         
         STATE.current_metadata = &page.metadata; // TODO: Create a stack of metadata to go through instead of this awkwardness
         String expanded = ExpandTemplate("templates/post_list_item.html");
