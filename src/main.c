@@ -2020,6 +2020,7 @@ String TrimSpaces(String string)
 }
 
 
+// TODO: Rewrite these to count iteratively and trim at the end
 String TrimSpacesBegin(String string)
 {
     String result = string;
@@ -2030,10 +2031,11 @@ String TrimSpacesBegin(String string)
     return result;
 }
 
+// TODO: Rewrite these to count iteratively and trim at the end
 String TrimSpacesEnd(String string)
 {
     String result = string;
-    while (StrEndsWith(result, StrLit(" ")) || StrBeginsWith(result, StrLit("\n")) || StrBeginsWith(result, StrLit("\r")))
+    while (StrEndsWith(result, StrLit(" ")) || StrEndsWith(result, StrLit("\n")) || StrEndsWith(result, StrLit("\r")))
     {
         result = StrTrimEnd(result, 1);
     }
