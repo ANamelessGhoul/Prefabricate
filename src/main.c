@@ -119,6 +119,7 @@ typedef struct Page
     String source_path;
     String file;
     String content_window;
+    String processed_content;
     Dictionary metadata;
 } Page;
 
@@ -128,12 +129,14 @@ struct
     Dictionary* current_metadata;
 
     String templates_folder;
+    String includes_folder;
     String pages_folder;
     String output_folder;
 } STATE;
 
 
 Page PageLoad(String path);
+void PageProcess(Page* page);
 void PageExport(Page* page); // TODO: Return success, and take page by value once we have stacked metadata
 void PageFree(Page* page);
 
@@ -319,6 +322,7 @@ int main(int argc, char** argv)
 
     STATE.pages_folder = StrLit("./pages/");
     STATE.templates_folder = StrLit("./templates/");
+    STATE.includes_folder = StrLit("./includes/");
     STATE.config = LoadConfig("site.cfg");
     Variant output_folder_var = GetConfig(StrLit("output_folder"));
     STATE.output_folder = (String){0};
@@ -433,6 +437,7 @@ int main(int argc, char** argv)
     {
         printf(STR_PRI"\n", STR_EXPAND(pages.items[i]));
         Page page = PageLoad(pages.items[i]);
+        PageProcess(&page);
         PageExport(&page);
         PageFree(&page);
     }
@@ -496,7 +501,7 @@ Page PageLoad(String path)
     return result;
 }
 
-void PageExport(Page* page)
+void PageProcess(Page* page)
 {
     STATE.current_metadata = &page->metadata;
 
@@ -526,8 +531,26 @@ void PageExport(Page* page)
         StrPathAppend(&template_path, STATE.templates_folder);
         StrPathAppend(&template_path, *template_str);
     }
-    
-    Variant path_param = DictionaryGet(*STATE.current_metadata, StrLit("path"));
+
+    String output = {0};
+    if (has_template)
+    {
+        output = ExpandTemplate(StrTempCstr(template_path));
+        StrFree(&expanded_page);
+    }
+    else
+    {
+        output = expanded_page;
+    }
+
+    page->processed_content = output;
+    STATE.current_metadata = NULL;
+}
+
+
+void PageExport(Page* page)
+{
+    Variant path_param = DictionaryGet(page->metadata, StrLit("path"));
     String path_str = {0};
     if (path_param.type == VAR_STRING)
     {
@@ -538,42 +561,36 @@ void PageExport(Page* page)
     {
         String out_path = StrMakeOnStack(512);
         StrPathAppend(&out_path, STATE.output_folder);
+
+        if (StrEndsWith(path_str, StrLit("index")))
+        {
+            path_str = StrTrimEnd(path_str, StrLit("index").length);
+        }
         
         StrPathAppend(&out_path, path_str);
         if (MakeDirectoryRecursive(out_path))
         {
-            String output = {0};
-            if (has_template)
-            {
-                output = ExpandTemplate(StrTempCstr(template_path));
-            }
-            else
-            {
-                output = expanded_page;
-            }
+            String output = page->processed_content;
             StrPathAppend(&out_path, StrLit("index.html"));
             
             WriteFile(StrTempCstr(out_path), output);
-            StrFree(&output);
         }
         else
         {
-            printf("ERROR: couldn't create directory %s", StrTempCstr(out_path));
+            printf("ERROR: Could not create directory %s", StrTempCstr(out_path));
         }
     }
     else
     {
-        printf("ERROR: couldn't not determine path for page %s", StrTempCstr(page->source_path));
+        printf("ERROR: Could not determine path for page %s", StrTempCstr(page->source_path));
     }
-
-    StrFree(&expanded_page);
-    STATE.current_metadata = NULL;
 }
 
 void PageFree(Page* page)
 {
     StrFree(&page->source_path);
     StrFree(&page->file);
+    StrFree(&page->processed_content);
     page->content_window = (String){0};
 
     DictionaryFree(&page->metadata);
@@ -631,22 +648,67 @@ String ExpandTemplateStr(String template)
         size_t end = StrFind(it, StrLit("%}"));
         
         String key = StrMakeWindow(it, 2, end - 2);
-        while (StrBeginsWith(key, Str(" "))) {
-            key = StrTrimBegin(key, 1);
+        key = TrimSpacesBegin(key);
+
+        if (StrBeginsWith(key, StrLit("include")))
+        {
+            String include = StrTrimBegin(key, StrLit("include").length);
+
+            String include_path = StrMakeOnStack(512);
+            StrPathAppend(&include_path, STATE.includes_folder);
+            StrPathAppend(&include_path, TrimSpaces(include));
+
+            Page page = PageLoad(include_path);
+
+            Dictionary* metadata = STATE.current_metadata; // TODO: Make a stack of metadata so this doesn't need to be done
+            PageProcess(&page);
+            STATE.current_metadata = metadata;
+
+
+            size_t indent_it = template.length - it.length - 1;
+            int indent_count = 0;
+            // TODO: Handle tabs and spaces
+            while (indent_it > 0 && indent_it < template.length && template.buffer[indent_it] == ' ')
+            {
+                indent_count++;
+                indent_it--;
+            }
+            
+            // TODO: Fix indentation. Take indentation of template and add it to each line
+            String content_it = page.processed_content;
+            bool first_line = true;
+            while (content_it.length > 0)
+            {
+                size_t line_end = StrFind(content_it, StrLit("\n"));
+                String line = StrMakeWindow(content_it, 0, line_end == StrInvalidIndex ? line_end : line_end + 1);
+                if (!first_line)
+                {
+                    for (int i = 0; i < indent_count; i++)
+                    {
+                        StrAppend(&output, StrLit(" "));
+                    }
+                }
+                StrAppend(&output, line);
+                content_it = StrTrimBegin(content_it, line.length);
+                first_line = false;
+            }
+            PageFree(&page);
         }
-        while (StrEndsWith(key, Str(" "))) {
-            key = StrTrimEnd(key, 1);
+        else
+        {
+            key = TrimSpacesEnd(key);
+    
+            Variant value = DictionaryGet(*STATE.current_metadata, key);
+            if (value.type == VAR_NIL)
+            {
+                value = GetConfig(key);
+            }
+            String value_str = StrMakeOnStack(256);
+            VarToStringInPlace(value, &value_str);
+            StrAppend(&output, value_str);
+            StrFree(&value_str);
         }
 
-        Variant value = DictionaryGet(*STATE.current_metadata, key);
-        if (value.type == VAR_NIL)
-        {
-            value = GetConfig(key);
-        }
-        String value_str = StrMakeOnStack(256);
-        VarToStringInPlace(value, &value_str);
-        StrAppend(&output, value_str);
-        StrFree(&value_str);
 
         it = StrMakeWindow(it, end + 2, it.length - end - 2);
         
@@ -1017,6 +1079,11 @@ Dictionary ParseMetadata(String text, size_t* metadata_end)
     size_t begin = StrFind(text, StrLit("---"));
     size_t next = StrFindFrom(text, StrLit("\n"), begin);
     size_t end = StrFindFrom(text, StrLit("---"), next);
+
+    if (begin == StrInvalidIndex || end == StrInvalidIndex)
+    {
+        return (Dictionary){0};
+    }
     
     String it = StrMakeWindow(text, next + 1, end - (next + 1));
     if (it.length > 0 && metadata_end)
