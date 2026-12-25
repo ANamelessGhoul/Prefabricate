@@ -2154,9 +2154,9 @@ bool CopyDirectory(const char* source, const char* dest)
 {
     String command = {0};
     #ifdef _WIN32
-    command = StrTempSprintf("Xcopy /E /I /Y %s %s", source, dest);
+    command = StrTempSprintf("Xcopy /E /I /Y \"%s\" \"%s\"", source, dest);
     #else
-    command = StrTempSprintf("cp -R -T -f %s %s", source, dest);
+    command = StrTempSprintf("cp -R -T -f \"%s\" \"%s\"", source, dest);
     #endif
     StrNullTerminate(&command);
 
