@@ -638,13 +638,17 @@ String ExpandTemplateStr(String template)
 {
     String output = (String){0};
     String it = template;
-    size_t start = StrFind(it, StrLit("{%"));
+
+    String template_open = StrLit("{%");
+    String template_close = StrLit("%}");
+
+    size_t start = StrFind(it, template_open);
     while (start < it.length) {
         StrAppend(&output, StrMakeWindow(it, 0, start));
-        it = StrMakeWindow(it, start, it.length - start);
-        size_t end = StrFind(it, StrLit("%}"));
+        it = StrMakeWindow(it, start + template_open.length, it.length - start - template_open.length);
+        size_t end = StrFind(it, template_close);
         
-        String key = StrMakeWindow(it, 2, end - 2);
+        String key = StrMakeWindow(it, 0, end);
         key = TrimSpacesBegin(key);
 
         if (StrBeginsWith(key, StrLit("include")))
@@ -707,9 +711,9 @@ String ExpandTemplateStr(String template)
         }
 
 
-        it = StrMakeWindow(it, end + 2, it.length - end - 2);
+        it = StrMakeWindow(it, end + template_close.length, it.length - end - template_close.length);
         
-        start = StrFind(it, StrLit("{%"));
+        start = StrFind(it, template_open);
     }
     StrAppend(&output, it);
     return output;
