@@ -2067,7 +2067,7 @@ bool MakeDirectory(String dir)
 {
     int result = 0;
     
-    MKDIR(StrTempCstr(dir));
+    result = MKDIR(StrTempCstr(dir));
 
     if (result == 0 || errno == EEXIST)
     {
