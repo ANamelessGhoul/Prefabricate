@@ -1555,6 +1555,7 @@ Array ArrayCopy(Array array)
 {
     Array copy = {0};
     ra_reserve(&copy, array.count);
+    copy.count = array.count;
     
     for (int i = 0; i < array.count; i++)
     {
