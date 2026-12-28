@@ -1,11 +1,11 @@
-# TinyBlogger
+# Prefabricate
 
-TinyBlogger is a simple static site generator written in C99. It comes with a simple config format, markdown to html conversion, basic templating functionality and extensibility with C.
+Prefabricate is a simple static site generator written in C99. It comes with a simple config format, Markdown to HTML conversion, basic templating functionality and YAML-like front matter.
 
 
 # Syntax
 
-TinyBlogger doesn't implement all common Markdown **yet**. The supported markdown is as follows.
+Prefabricate doesn't implement all common Markdown **yet**. The supported markdown is as follows.
 
 ## Headings
 
